@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>f0xd3n</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+
+// ---------- Szene ----------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0.9, 7.5);
+camera.lookAt(0, 0.1, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000);
+document.body.appendChild(renderer.domElement);
+
+// ---------- Low-Poly-Fuchskopf ----------
+// Rechte Hälfte definieren, links wird gespiegelt. Schnauze zeigt nach +z.
+function mirrored(points) {
+  const out = [];
+  for (const [x, y, z] of points) {
+    out.push(new THREE.Vector3(x, y, z));
+    if (x !== 0) out.push(new THREE.Vector3(-x, y, z));
+  }
+  return out;
+}
+
+const headPoints = mirrored([
+  [0.00, -0.25, 2.00],  // Nasenspitze
+  [0.00, -0.05, 1.85],  // Nasenrücken
+  [0.15, -0.20, 1.85],  // Nase seitlich
+  [0.25,  0.05, 1.20],  // Schnauze oben seitlich
+  [0.25, -0.40, 1.20],  // Schnauze unten seitlich
+  [0.00, -0.55, 1.00],  // Kinn
+  [0.45,  0.40, 0.55],  // Brauen
+  [0.00,  0.65, 0.45],  // Stirn
+  [1.15, -0.30, 0.00],  // Wangenfell-Spitze
+  [0.70, -0.65, 0.20],  // Wange unten
+  [0.00,  0.80, -0.20], // Scheitel
+  [0.60,  0.60, -0.20], // Scheitel seitlich
+  [0.75,  0.05, -0.60], // Hinterkopf seitlich
+  [0.00,  0.50, -0.70], // Hinterkopf oben
+  [0.00, -0.50, -0.55], // Hinterkopf unten
+]);
+
+const earPoints = side => [
+  [0.20, 0.68, 0.25], [0.80, 0.45, 0.05], [0.50, 0.60, -0.35], [0.45, 0.35, -0.05], // Basis (im Kopf verankert)
+  [0.85, 1.70, -0.10],                                                         // Spitze
+].map(([x, y, z]) => new THREE.Vector3(x * side, y, z));
+
+const parts = [
+  new ConvexGeometry(headPoints),
+  new ConvexGeometry(earPoints(1)),
+  new ConvexGeometry(earPoints(-1)),
+];
+
+const fox = new THREE.Group();
+const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff });
+const glowMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12 });
+const dotMat  = new THREE.PointsMaterial({ color: 0xffffff, size: 0.05 });
+
+for (const g of parts) {
+  const edges = new THREE.EdgesGeometry(g, 1); // nur echte Kanten, keine Diagonalen in Flächen
+  fox.add(new THREE.LineSegments(edges, lineMat));
+  const glow = new THREE.LineSegments(edges, glowMat);
+  glow.scale.setScalar(1.025);
+  fox.add(glow);
+  fox.add(new THREE.Points(g, dotMat));
+}
+
+// Augen: kleine schräge Dreiecke
+const eyeGeo = new THREE.BufferGeometry();
+const eye = (s) => [
+  [0.30*s, 0.22, 1.02], [0.52*s, 0.42, 0.62],
+  [0.52*s, 0.42, 0.62], [0.44*s, 0.20, 0.80],
+  [0.44*s, 0.20, 0.80], [0.30*s, 0.22, 1.02],
+];
+eyeGeo.setAttribute('position', new THREE.Float32BufferAttribute([...eye(1), ...eye(-1)].flat(), 3));
+fox.add(new THREE.LineSegments(eyeGeo, lineMat));
+
+fox.position.y = -0.2;
+scene.add(fox);
+
+// Schwebende Partikel im Hintergrund
+const starGeo = new THREE.BufferGeometry();
+const stars = [];
+for (let i = 0; i < 300; i++) stars.push((Math.random()-0.5)*30, (Math.random()-0.5)*20, -5 - Math.random()*15);
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(stars, 3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.03, transparent: true, opacity: 0.5 })));
+
+// ---------- Maus / Touch ----------
+const target = new THREE.Vector2(0, 0);
+function setTarget(cx, cy) {
+  target.x = (cx / innerWidth) * 2 - 1;
+  target.y = -(cy / innerHeight) * 2 + 1;
+}
+addEventListener('pointermove', e => setTarget(e.clientX, e.clientY));
+addEventListener('touchmove', e => { const t = e.touches[0]; setTarget(t.clientX, t.clientY); }, { passive: true });
+document.addEventListener('mouseleave', () => target.set(0, 0));
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Animation ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime();
+  const ry =  target.x * 0.75;
+  const rx = -target.y * 0.45;
+  const rz = -target.x * 0.15;
+  fox.rotation.y += (ry - fox.rotation.y) * 0.08;
+  fox.rotation.x += (rx - fox.rotation.x) * 0.08;
+  fox.rotation.z += (rz - fox.rotation.z) * 0.08;
+  fox.position.y = -0.2 + Math.sin(t * 1.2) * 0.05; // leichtes Atmen
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
